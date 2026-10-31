@@ -81,11 +81,16 @@ def parse_date_from_title(title: str) -> date | None:
 
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.join(SCRIPT_DIR, "config.yaml")
-STATE_PATH = os.path.join(SCRIPT_DIR, "state.json")
-CREDENTIALS_PATH = os.path.join(SCRIPT_DIR, "credentials.json")
-TOKEN_PATH = os.path.join(SCRIPT_DIR, "token.json")
-BACKUP_DIR = os.path.join(SCRIPT_DIR, "backups")
+# Where state/token/log/backups live. Defaults to this folder (Windows). The
+# Ubuntu run points it at the Windows copy (/mnt/windows/...) so both OSes
+# share ONE state.json and YouTube token, and DIARY_SYNC_CONFIG at a config
+# with Linux paths.
+DATA_DIR = os.environ.get("DIARY_SYNC_HOME", SCRIPT_DIR)
+CONFIG_PATH = os.environ.get("DIARY_SYNC_CONFIG", os.path.join(DATA_DIR, "config.yaml"))
+STATE_PATH = os.path.join(DATA_DIR, "state.json")
+CREDENTIALS_PATH = os.path.join(DATA_DIR, "credentials.json")
+TOKEN_PATH = os.path.join(DATA_DIR, "token.json")
+BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 
 
 log = logging.getLogger("diary_sync")
@@ -281,7 +286,7 @@ def save_state(state: dict):
 
 def setup_logging(config: dict):
     level = getattr(logging, config.get("log_level", "INFO"))
-    log_path = os.path.join(SCRIPT_DIR, "sync.log")
+    log_path = os.path.join(DATA_DIR, "sync.log")
 
     formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
 

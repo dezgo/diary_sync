@@ -1,0 +1,18 @@
+# Diary photo drop. Copied to ~/tesla-dashboard/proxy/sites/drop.caddy, then
+# reloaded (not restarted) so other sites never drop.
+# `diary-drop-app` is the network alias in this folder's docker-compose.yml.
+
+drop.appfoundry.cc {
+	encode gzip
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	request_body {
+		max_size 30MB
+	}
+	reverse_proxy diary-drop-app:8080
+}

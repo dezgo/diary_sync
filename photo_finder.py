@@ -121,6 +121,9 @@ def selfie_diary_date(capture: datetime, day_cutoff_hour: int = 5) -> date:
 
 
 _DATE_PREFIX_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
+# "yyyy-MM-dd_set*": the day was picked by hand in the Shortcut (via the
+# drop.appfoundry.cc upload), so the before-cutoff catch-up shift is skipped.
+_PICKED_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_set\b")
 
 
 def _date_from_filename(stem: str) -> date | None:
@@ -183,7 +186,8 @@ def resolve_drop_selfie_date(
     """Resolve which diary day a drop-folder selfie file belongs to.
 
     Base date is the filename's leading yyyy-MM-dd, falling back to the EXIF
-    capture date. On top of that, the catch-up rule: if EXIF capture time is
+    capture date. A "yyyy-MM-dd_set" filename (day picked on the phone) is
+    returned as-is. Otherwise, the catch-up rule: if EXIF capture time is
     before day_cutoff_hour AND the previous day's note doesn't already have a
     selfie, the file shifts to that previous day. (A morning selfie is treated
     as a catch-up for yesterday's missed diary — unless yesterday is already
@@ -197,6 +201,9 @@ def resolve_drop_selfie_date(
     base = _date_from_filename(entry.stem) or (cap.date() if cap else None)
     if base is None:
         return None
+    if _PICKED_DATE_RE.match(entry.stem):
+        # The phone asked Derek which day this is for: trust it, no shift.
+        return base
     if cap and cap.hour < day_cutoff_hour:
         prev = base - timedelta(days=1)
         if not is_day_covered(prev):

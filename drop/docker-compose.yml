@@ -1,0 +1,16 @@
+# Runs on the ai box (~/diary-drop). Behind the shared Caddy in
+# ~/tesla-dashboard/proxy (site file: drop.caddy). DROP_KEY lives in .env.
+services:
+  drop:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    networks:
+      web:
+        aliases: [diary-drop-app]
+
+networks:
+  web:
+    external: true

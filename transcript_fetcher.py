@@ -18,7 +18,7 @@ _api = YouTubeTranscriptApi()
 BLOCK_COOLDOWN_HOURS = 24
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-_STATE_PATH = os.path.join(_SCRIPT_DIR, "state.json")
+_STATE_PATH = os.path.join(os.environ.get("DIARY_SYNC_HOME", _SCRIPT_DIR), "state.json")
 
 
 def _is_ip_block(error: Exception) -> bool:

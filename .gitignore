@@ -26,3 +26,4 @@ config.yaml
 .scan_render/
 *.stackdump
 temp_entry_*.txt
+.venv/

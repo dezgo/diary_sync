@@ -1,0 +1,16 @@
+# The daily diary run on the ai box. Deployed to ~/diary-sync/app; data
+# (config.yaml, state.json, token.json, credentials.json, .env, sync.log,
+# backups/) lives in ~/diary-sync/data and never goes in git.
+services:
+  diary-sync:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    env_file: ../../data/.env
+    environment:
+      DIARY_SYNC_HOME: /data
+    volumes:
+      - ../../data:/data
+      - /home/derek/vault:/vault                # the Syncthing mirror
+      - /home/derek/diary-drop/data:/drop       # drop.appfoundry.cc uploads

@@ -10,9 +10,8 @@ POST /upload/<selfie|potd>
             asks, defaulting to today, and Set Name uses it); an optional
             date field overrides the name. Most date formats are accepted.
 
-Saved as PhotoOfDay/<date>.jpg (a re-share replaces it) or
-Selfie/<date>_set.jpg (never overwritten; "_set" tells sync.py the day was
-picked by hand, so its before-5pm catch-up shift doesn't apply).
+Saved as PhotoOfDay/<date>.jpg or Selfie/<date>.jpg. A later upload for
+the same day replaces the earlier one.
 
 GET / is a small manual upload form (same rules, key typed in).
 """
@@ -110,18 +109,17 @@ def upload(kind):
     ext = _image_ext(body[:12])
     if not ext:
         return "❌ That file isn't a photo\n", 400
-    stem = day.isoformat() + ("_set" if kind == "selfie" else "")
+    stem = day.isoformat()
 
     folder = DATA / FOLDERS[kind]
     folder.mkdir(parents=True, exist_ok=True)
+    # One photo per day and kind: a later upload for the same day replaces the
+    # earlier one (e.g. a test, then the real one), until the 5pm run files it.
+    # Any other-format copy for that day goes too, so a .png can't outlive a .jpg.
     dest = folder / f"{stem}{ext}"
-    if kind == "selfie":
-        # Selfies never overwrite (same as the old Shortcut): keep both.
-        n = 2
-        while dest.exists():
-            dest = folder / f"{stem}-{n}{ext}"
-            n += 1
-    # POTD overwrites on purpose: re-sharing a different photo replaces the pick.
+    for old in folder.glob(f"{stem}.*"):
+        if old != dest:
+            old.unlink(missing_ok=True)
 
     # Write outside the pulled folders, then move in, so the 5pm pull never
     # grabs half a file.

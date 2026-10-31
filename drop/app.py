@@ -48,22 +48,30 @@ def upload(kind):
         abort(403)
     if kind not in FOLDERS:
         abort(404)
+    # Shortcuts can send the photo under another field name or with no
+    # filename, so take whichever file part arrived.
+    # (A FileStorage with no filename is falsy, hence the `is None` checks.)
     f = request.files.get("file")
-    if not f or not f.filename:
-        return "no file\n", 400
+    if f is None:
+        f = next(iter(request.files.values()), None)
+    if f is None:
+        got = ", ".join([f"{k} (text)" for k in request.form if k != "key"]
+                        + [f"{k} (file)" for k in request.files])
+        return (f"❌ No photo received\n\nGot: {got or 'nothing'}. "
+                f"The 'file' field must be a File set to the photo.\n"), 400
 
     try:
         day = date.fromisoformat((request.form.get("date") or "").strip()[:10])
     except ValueError:
-        return "date must be yyyy-MM-dd\n", 400
+        return "❌ No date received\n", 400
     today = datetime.now(timezone.utc).date()
     if not (today - timedelta(days=60) <= day <= today + timedelta(days=1)):
-        return f"{day} is outside the last 60 days - wrong date picked?\n", 400
+        return f"❌ {day:%a %-d %b %Y} is more than 60 days ago. Wrong date?\n", 400
 
     body = f.read()
     ext = _image_ext(body[:12])
     if not ext:
-        return "that file isn't a photo\n", 400
+        return "❌ That file isn't a photo\n", 400
     stem = day.isoformat() + ("_set" if kind == "selfie" else "")
 
     folder = DATA / FOLDERS[kind]
@@ -84,7 +92,8 @@ def upload(kind):
     tmp = incoming / dest.name
     tmp.write_bytes(body)
     os.replace(tmp, dest)
-    return f"saved {FOLDERS[kind]}/{dest.name}\n"
+    label = "Selfie" if kind == "selfie" else "Photo of the day"
+    return f"✅ {label} saved for {day:%a %-d %b}\n"
 
 
 @app.get("/")
@@ -107,3 +116,12 @@ input,select,button{font:inherit;display:block;margin:.5em 0 1em;width:100%}</st
 @app.get("/health")
 def health():
     return "ok\n"
+
+
+@app.after_request
+def plain_text_replies(resp):
+    # Upload replies are read by the Shortcut's alert: plain UTF-8 text so the
+    # emoji and line breaks show as written.
+    if request.path.startswith("/upload/"):
+        resp.headers["Content-Type"] = "text/plain; charset=utf-8"
+    return resp

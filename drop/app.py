@@ -77,7 +77,7 @@ def upload(kind):
     # (A FileStorage with no filename is falsy, hence the `is None` checks.)
     f = request.files.get("file")
     if f is None:
-        f = next(iter(request.files.values()), None)
+        f = next((v for k, v in request.files.items() if k != "date"), None)
     if f is None:
         got = ", ".join([f"{k} (text)" for k in request.form if k != "key"]
                         + [f"{k} (file)" for k in request.files])
@@ -86,7 +86,17 @@ def upload(kind):
 
     # The day comes from the 'date' field if sent, else from the photo's own
     # name (the Shortcut's Set Name step names it after the picked date).
+    # Log the shape of every request (names, sizes, types; never the key) so
+    # a misbehaving Shortcut can be diagnosed from `docker compose logs`.
+    print("upload", kind, {
+        "form": {k: v[:80] for k, v in request.form.items() if k != "key"},
+        "files": {k: (v.filename, v.mimetype, v.content_length) for k, v in request.files.items()},
+        "ctype": request.content_type,
+    }, flush=True)
     raw = (request.form.get("date") or "").strip()
+    if not raw and "date" in request.files:
+        # Shortcuts can send a Date variable as an attachment, not text.
+        raw = request.files["date"].read(200).decode("utf-8", "replace").strip()
     fname = Path(f.filename or "").stem.strip()
     day = _parse_day(raw) if raw else (_parse_day(fname) if fname else None)
     if day is None:

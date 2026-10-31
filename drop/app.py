@@ -16,6 +16,7 @@ picked by hand, so its before-5pm catch-up shift doesn't apply).
 GET / is a small manual upload form (same rules, key typed in).
 """
 import hmac
+import re
 import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -41,6 +42,28 @@ def _image_ext(head: bytes) -> str | None:
     return None
 
 
+# Whatever the Shortcut's Format Date step is set to: ISO first, then the
+# Australian day-first styles. Month-first (US) is never tried, so 01/11 is 1 Nov.
+_DAY_FORMATS = ("%d/%m/%Y", "%d/%m/%y", "%d-%m-%Y", "%d %B %Y", "%d %b %Y",
+                "%A, %d %B %Y", "%A %d %B %Y", "%a %d %b %Y", "%B %d, %Y", "%b %d, %Y")
+
+
+def _parse_day(raw: str) -> date | None:
+    try:
+        return date.fromisoformat(raw[:10])
+    except ValueError:
+        pass
+    # Drop a trailing time ("1 Nov 2026 at 5:12 pm", "01/11/2026, 17:12").
+    text = re.split(r"\s+at\s+|,\s*\d{1,2}:\d{2}|\s+\d{1,2}:\d{2}", raw)[0].strip()
+    text = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", text)
+    for fmt in _DAY_FORMATS:
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
 @app.post("/upload/<kind>")
 def upload(kind):
     given = request.headers.get("X-Drop-Key") or request.form.get("key") or ""
@@ -60,10 +83,12 @@ def upload(kind):
         return (f"❌ No photo received\n\nGot: {got or 'nothing'}. "
                 f"The 'file' field must be a File set to the photo.\n"), 400
 
-    try:
-        day = date.fromisoformat((request.form.get("date") or "").strip()[:10])
-    except ValueError:
-        return "❌ No date received\n", 400
+    raw = (request.form.get("date") or "").strip()
+    if not raw:
+        return "❌ No date received\n\nThe 'date' field is empty.\n", 400
+    day = _parse_day(raw)
+    if day is None:
+        return f"❌ Couldn't read the date\n\nGot: {raw[:60]!r}\n", 400
     today = datetime.now(timezone.utc).date()
     if not (today - timedelta(days=60) <= day <= today + timedelta(days=1)):
         return f"❌ {day:%a %-d %b %Y} is more than 60 days ago. Wrong date?\n", 400

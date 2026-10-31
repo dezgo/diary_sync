@@ -174,9 +174,7 @@ def drain_selfie_drop_folder(config: dict) -> int:
 
     embedded = 0
     deleted_dupes = 0
-    # By day, then upload order. The drop app keeps one file per day, so two
-    # for one day only happen if a file is added by hand; the first one wins.
-    for entry in sorted(drop_dir.iterdir(), key=lambda e: (e.name[:10], e.stat().st_mtime)):
+    for entry in sorted(drop_dir.iterdir()):
         if not entry.is_file() or not _is_image(entry):
             continue
 

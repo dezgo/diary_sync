@@ -6,8 +6,9 @@ drop folders, then sync.py files them into the diary exactly as before.
 
 POST /upload/<selfie|potd>
     header  X-Drop-Key: <DROP_KEY>
-    form    file = the photo, date = the diary day it's for, yyyy-MM-dd
-            (the Shortcut asks, defaulting to today)
+    form    file = the photo, named after the diary day it's for (the Shortcut
+            asks, defaulting to today, and Set Name uses it); an optional
+            date field overrides the name. Most date formats are accepted.
 
 Saved as PhotoOfDay/<date>.jpg (a re-share replaces it) or
 Selfie/<date>_set.jpg (never overwritten; "_set" tells sync.py the day was
@@ -83,12 +84,14 @@ def upload(kind):
         return (f"❌ No photo received\n\nGot: {got or 'nothing'}. "
                 f"The 'file' field must be a File set to the photo.\n"), 400
 
+    # The day comes from the 'date' field if sent, else from the photo's own
+    # name (the Shortcut's Set Name step names it after the picked date).
     raw = (request.form.get("date") or "").strip()
-    if not raw:
-        return "❌ No date received\n\nThe 'date' field is empty.\n", 400
-    day = _parse_day(raw)
+    fname = Path(f.filename or "").stem.strip()
+    day = _parse_day(raw) if raw else (_parse_day(fname) if fname else None)
     if day is None:
-        return f"❌ Couldn't read the date\n\nGot: {raw[:60]!r}\n", 400
+        return (f"❌ Couldn't read the date\n\nDate field: {raw[:60]!r}\n"
+                f"Photo name: {fname[:60]!r}\n"), 400
     today = datetime.now(timezone.utc).date()
     if not (today - timedelta(days=60) <= day <= today + timedelta(days=1)):
         return f"❌ {day:%a %-d %b %Y} is more than 60 days ago. Wrong date?\n", 400

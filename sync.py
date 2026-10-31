@@ -25,32 +25,10 @@ from scan_companion import ensure_scan_companions
 from photo_finder import (
     prepare_for_embed,
     classify_embedded_photos,
-    resolve_drop_selfie_date,
-    selfie_diary_date,
-    _read_capture_time,
     _date_from_filename,
     _is_image,
 )
 
-
-def _make_selfie_coverage_check(config: dict):
-    """Build a closure for resolve_drop_selfie_date's `is_day_covered` arg.
-
-    Returns is_covered(check_date) -> bool, which is True if the diary note for
-    check_date already has a selfie embedded. Used by the catch-up rule to
-    decide whether a morning selfie should attribute to the previous day.
-    """
-    vault_path = config["vault_path"]
-    diary_subdir = config.get("diary_subdir", "Diary")
-
-    def is_covered(check_date: date) -> bool:
-        note_path = find_diary_note(vault_path, diary_subdir, check_date)
-        if not note_path:
-            return False
-        a = analyze_note(note_path)
-        return classify_embedded_photos(a.get("embedded_filenames", set()))["has_selfie"]
-
-    return is_covered
 
 # Full month names for generating filenames
 _MONTH_NAMES = [
@@ -100,8 +78,8 @@ def drain_potd_drop_folder(config: dict) -> int:
     """Ingest *every* photo sitting in the POTD drop folder into its diary note.
 
     Independent of the video sync, the lookback window, and whether a day was
-    already marked complete: each file is matched to a diary day (filename
-    yyyy-MM-dd, else EXIF capture date), embedded as that day's photo-of-day if
+    already marked complete: each file is matched to its diary day by its
+    yyyy-MM-dd filename (the day picked on the phone), embedded as that day's photo-of-day if
     the note doesn't already have one, then deleted. This is what makes "share a
     POTD for any day, any age — even 12 months back — and it just gets picked up"
     actually true. Returns the number embedded.
@@ -120,7 +98,6 @@ def drain_potd_drop_folder(config: dict) -> int:
     vault_root = Path(config["vault_path"])
     diary_subdir = config.get("diary_subdir", "Diary")
     attachments_subdir = config.get("attachments_subdir", "attachments/Diary")
-    cutoff = int(config.get("selfie_day_cutoff_hour", 5))
     delete_after = bool(config.get("photo_of_day_drop_delete_after", True))
 
     embedded = 0
@@ -131,10 +108,7 @@ def drain_potd_drop_folder(config: dict) -> int:
 
         d = _date_from_filename(entry.stem)
         if d is None:
-            cap = _read_capture_time(entry)
-            d = selfie_diary_date(cap, cutoff) if cap else None
-        if d is None:
-            log.warning(f"  Drop POTD {entry.name}: can't determine its date; leaving it")
+            log.warning(f"  Drop POTD {entry.name}: name doesn't start with a date; leaving it")
             continue
 
         note_path = find_diary_note(config["vault_path"], diary_subdir, d)
@@ -175,8 +149,8 @@ def drain_potd_drop_folder(config: dict) -> int:
 def drain_selfie_drop_folder(config: dict) -> int:
     """Ingest *every* photo sitting in the selfie drop folder into its diary note.
 
-    Symmetric with drain_potd_drop_folder: each file is mapped to a diary day
-    via resolve_drop_selfie_date (filename + catch-up rule), embedded as that
+    Symmetric with drain_potd_drop_folder: each file is mapped to its diary day
+    by its yyyy-MM-dd filename (the day picked on the phone), embedded as that
     day's selfie if the note doesn't already have one, then deleted. If the
     resolved day already has a selfie, the drop file is also deleted — saves
     a manual cleanup pass when you've bulk-added files that are already in
@@ -196,22 +170,20 @@ def drain_selfie_drop_folder(config: dict) -> int:
     vault_root = Path(config["vault_path"])
     diary_subdir = config.get("diary_subdir", "Diary")
     attachments_subdir = config.get("attachments_subdir", "attachments/Diary")
-    cutoff = int(config.get("selfie_day_cutoff_hour", 17))
     delete_after = bool(config.get("selfie_drop_delete_after", True))
-    is_covered = _make_selfie_coverage_check(config)
 
     embedded = 0
     deleted_dupes = 0
-    # Sort lexically — filenames are yyyy-MM-dd.jpg, so this is date-ascending,
-    # which lets earlier days grab their slot before later morning catch-ups
-    # try to back-shift onto them.
-    for entry in sorted(drop_dir.iterdir()):
+    # By day, then upload order: for two selfies on one day the first one
+    # uploaded wins and the rest are deleted as duplicates. (Plain name order
+    # would put "_set-2" before "_set".)
+    for entry in sorted(drop_dir.iterdir(), key=lambda e: (e.name[:10], e.stat().st_mtime)):
         if not entry.is_file() or not _is_image(entry):
             continue
 
-        d = resolve_drop_selfie_date(entry, cutoff, is_covered)
+        d = _date_from_filename(entry.stem)
         if d is None:
-            log.warning(f"  Drop selfie {entry.name}: can't determine its date; leaving it")
+            log.warning(f"  Drop selfie {entry.name}: name doesn't start with a date; leaving it")
             continue
 
         note_path = find_diary_note(config["vault_path"], diary_subdir, d)
@@ -234,8 +206,7 @@ def drain_selfie_drop_folder(config: dict) -> int:
                     log.warning(f"  Drop selfie {entry.name}: couldn't delete duplicate: {e}")
             continue
 
-        # Stamp at evening of the diary day (taken from the filename, EXIF
-        # capture date as fallback). Must not be noon — noon is the POTD
+        # Stamp at evening of the diary day. Must not be noon — noon is the POTD
         # marker per classify_embedded_photos.
         selfie_when = datetime.combine(d, time(21, 0))
         fname = prepare_for_embed(entry, vault_root, attachments_subdir, selfie_when)

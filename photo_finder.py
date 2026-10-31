@@ -1,14 +1,13 @@
-"""Locate photos in iCloud-synced folders for diary embedding.
+"""Locate and prepare photos for diary embedding.
 
-Two photos per diary date, both sourced from "drop folders" that the phone shares
-into via Share-Sheet Shortcuts:
+Two photos per diary date, both sourced from "drop folders" filled by the
+phone's Share-Sheet Shortcuts (uploaded to drop.appfoundry.cc):
   - Selfie: picked up from the selfie drop folder
   - Photo of the day: picked up from the POTD drop folder (with the iCloud
     shared album as a fallback for older entries)
 
-A file in a drop folder is matched to its diary day by a leading yyyy-MM-dd in
-the filename (set by the Shortcut), falling back to EXIF capture date mapped
-via the day-cutoff rule.
+A file in a drop folder is matched to its diary day by the leading yyyy-MM-dd
+in its filename: the day Derek picked on the phone. Nothing is guessed.
 
 HEIC originals are converted to JPG for embedding (Obsidian-friendly).
 Originals are not modified.
@@ -107,27 +106,16 @@ def _read_capture_time(path: Path) -> datetime | None:
         return None
 
 
-def selfie_diary_date(capture: datetime, day_cutoff_hour: int = 5) -> date:
-    """Map a selfie's capture time to the diary day it belongs to.
-
-    The diary is recorded at night, sometimes spilling past midnight, and never
-    in the early morning. So a photo captured before day_cutoff_hour is treated
-    as belonging to the *previous* day (e.g. a selfie at 00:30 on the 17th is
-    for the 16th's entry).
-    """
-    if capture.hour < day_cutoff_hour:
-        return capture.date() - timedelta(days=1)
-    return capture.date()
-
-
 _DATE_PREFIX_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
-# "yyyy-MM-dd_set*": the day was picked by hand in the Shortcut (via the
-# drop.appfoundry.cc upload), so the before-cutoff catch-up shift is skipped.
-_PICKED_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_set\b")
 
 
 def _date_from_filename(stem: str) -> date | None:
-    """Parse a leading yyyy-MM-dd from a filename stem, else None."""
+    """Parse a leading yyyy-MM-dd from a filename stem, else None.
+
+    This is the ONLY way a drop-folder photo gets its diary day: the phone's
+    Shortcut asks which day it's for and drop.appfoundry.cc names the file
+    after it. (The old EXIF / before-5pm catch-up guessing was removed.)
+    """
     m = _DATE_PREFIX_RE.match(stem)
     if not m:
         return None
@@ -135,118 +123,6 @@ def _date_from_filename(stem: str) -> date | None:
         return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
     except ValueError:
         return None
-
-
-def find_potd_in_drop_dir(
-    diary_date: date,
-    drop_dir: Path,
-    day_cutoff_hour: int = 5,
-) -> Path | None:
-    """Find a photo-of-day for diary_date in a 'drop folder' — a reliably-synced
-    folder (e.g. Google Drive) you share the day's photo into from your phone.
-
-    This sidesteps iCloud Shared Albums entirely: the shared file is a brand-new
-    file in a folder that actually syncs, rather than a metadata edit on an
-    existing photo (which iCloud for Windows won't propagate).
-
-    A file is matched to the diary day by, in order:
-      1. a leading yyyy-MM-dd in the filename (set by the share Shortcut), or
-      2. the photo's EXIF capture time mapped via the day-cutoff rule (so a plain
-         "Save to Files" with the original name still works).
-    If several match, the most recently modified wins.
-    """
-    if not drop_dir.is_dir():
-        return None
-    matches: list[tuple[float, Path]] = []
-    for entry in drop_dir.iterdir():
-        if not entry.is_file() or not _is_image(entry):
-            continue
-        d = _date_from_filename(entry.stem)
-        if d is None:
-            cap = _read_capture_time(entry)
-            d = selfie_diary_date(cap, day_cutoff_hour) if cap else None
-        if d == diary_date:
-            try:
-                matches.append((entry.stat().st_mtime, entry))
-            except OSError:
-                continue
-    if not matches:
-        return None
-    matches.sort(key=lambda x: x[0])
-    chosen = matches[-1][1]
-    log.info(f"Photo-of-day from drop folder: {chosen.name} for {diary_date}")
-    return chosen
-
-
-def resolve_drop_selfie_date(
-    entry: Path,
-    day_cutoff_hour: int,
-    is_day_covered,
-) -> date | None:
-    """Resolve which diary day a drop-folder selfie file belongs to.
-
-    Base date is the filename's leading yyyy-MM-dd, falling back to the EXIF
-    capture date. A "yyyy-MM-dd_set" filename (day picked on the phone) is
-    returned as-is. Otherwise, the catch-up rule: if EXIF capture time is
-    before day_cutoff_hour AND the previous day's note doesn't already have a
-    selfie, the file shifts to that previous day. (A morning selfie is treated
-    as a catch-up for yesterday's missed diary — unless yesterday is already
-    covered, in which case it's today's selfie taken unusually early.)
-
-    is_day_covered is a callable taking a date and returning True if that day's
-    diary note already has a selfie embedded. Returns None if no date can be
-    determined at all.
-    """
-    cap = _read_capture_time(entry)
-    base = _date_from_filename(entry.stem) or (cap.date() if cap else None)
-    if base is None:
-        return None
-    if _PICKED_DATE_RE.match(entry.stem):
-        # The phone asked Derek which day this is for: trust it, no shift.
-        return base
-    if cap and cap.hour < day_cutoff_hour:
-        prev = base - timedelta(days=1)
-        if not is_day_covered(prev):
-            return prev
-    return base
-
-
-def find_selfie_in_drop_dir(
-    diary_date: date,
-    drop_dir: Path,
-    day_cutoff_hour: int,
-    is_day_covered,
-) -> Path | None:
-    """Find a selfie for diary_date in the selfie drop folder.
-
-    Mirrors find_potd_in_drop_dir: a Share-Sheet Shortcut on the phone drops
-    the selfie into a synced iCloud Drive folder as a brand-new file, which
-    sidesteps iCloud-for-Windows' refusal to propagate metadata-only edits on
-    existing library photos. This replaces the old EXIF lens-model + upload-time
-    matcher, which had to guess which photo was the selfie.
-
-    Each file's date is resolved via resolve_drop_selfie_date (filename +
-    catch-up rule). If several files resolve to diary_date, the most recently
-    modified wins.
-    """
-    if not drop_dir.is_dir():
-        return None
-    matches: list[tuple[float, Path]] = []
-    for entry in drop_dir.iterdir():
-        if not entry.is_file() or not _is_image(entry):
-            continue
-        d = resolve_drop_selfie_date(entry, day_cutoff_hour, is_day_covered)
-        if d == diary_date:
-            try:
-                matches.append((entry.stat().st_mtime, entry))
-            except OSError:
-                continue
-    if not matches:
-        return None
-    matches.sort(key=lambda x: x[0])
-    chosen = matches[-1][1]
-    log.info(f"Selfie from drop folder: {chosen.name} for {diary_date}")
-    return chosen
 
 
 def find_photo_of_day(

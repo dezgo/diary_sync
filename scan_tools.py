@@ -105,7 +105,7 @@ def vault_tags(config: dict, exclude_diary: bool = True) -> list[str]:
     """Every distinct frontmatter tag across the vault, sorted.
 
     Reads both block-style (`tags:\\n  - x`) and inline (`tags: [x, y]`) lists.
-    Excludes the auto-generated Diary-YYYY tags by default. This is the
+    Excludes the auto-generated Diary/YYYY tags by default. This is the
     vocabulary to ground tag suggestions in — prefer matching one of these
     before minting a new tag.
     """
@@ -133,7 +133,7 @@ def vault_tags(config: dict, exclude_diary: bool = True) -> list[str]:
                 if t:
                     tags.add(t)
     if exclude_diary:
-        tags = {t for t in tags if not t.lower().startswith("diary-")}
+        tags = {t for t in tags if not t.lower().startswith(("diary-", "diary/"))}
     return sorted(tags)
 
 

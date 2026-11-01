@@ -13,7 +13,11 @@ log = logging.getLogger(__name__)
 VIDEO_LINK_RE = re.compile(r"\[Video\]\((https?://[^\)]+)\)")
 PLACEHOLDER_RE = re.compile(r"\[Video\]\(https?://a\)")
 MEDIA_EMBED_RE = re.compile(r"!\[\[(.*?)\]\]")
-DIARY_TAG_RE = re.compile(r"Diary-(\d{4})")
+# The year tag, as a frontmatter list item. `Diary/2026` since 1 Nov 2026 (the vault's
+# tags were retagged into a / hierarchy); `Diary-2026` is the old form, still recognised
+# so it gets corrected rather than duplicated. Anchored to a "  - tag" line so a
+# `Diary/2026/...` path in the body can never be mistaken for the tag.
+DIARY_TAG_RE = re.compile(r"(?m)^[ \t]*-[ \t]*(Diary[-/](\d{4}))[ \t]*$")
 SUMMARY_HEADING_RE = re.compile(r"^#{1,3}\s+Summary\s*$", re.IGNORECASE)
 
 
@@ -275,25 +279,26 @@ def embed_photos(filepath: str, photo_filenames: list[str], backup_dir: str) -> 
 
 
 def fix_tag_if_needed(filepath: str, expected_year: int, backup_dir: str) -> bool:
-    """Check and fix the Diary-YYYY tag in a note's frontmatter.
+    """Check and fix the Diary/YYYY tag in a note's frontmatter.
 
     Returns True if the tag was fixed, False if it was already correct.
     """
     with open(filepath, "r", encoding="utf-8") as f:
         content = f.read()
 
-    expected_tag = f"Diary-{expected_year}"
+    expected_tag = f"Diary/{expected_year}"
 
-    # Find existing Diary-YYYY tag
+    # Find existing year tag (either form)
     tag_match = DIARY_TAG_RE.search(content)
     if tag_match:
-        existing_tag = tag_match.group(0)
+        existing_tag = tag_match.group(1)
         if existing_tag == expected_tag:
             return False  # Already correct
 
-        # Fix the tag
+        # Fix the tag, in place: only the matched span, never elsewhere in the note
         _backup_note(filepath, backup_dir)
-        new_content = content.replace(existing_tag, expected_tag, 1)
+        start, end = tag_match.span(1)
+        new_content = content[:start] + expected_tag + content[end:]
         with open(filepath, "w", encoding="utf-8") as f:
             f.write(new_content)
         log.info(
@@ -302,7 +307,7 @@ def fix_tag_if_needed(filepath: str, expected_year: int, backup_dir: str) -> boo
         return True
 
     # No Diary- tag found at all — add one to frontmatter
-    # The frontmatter format is: ---\n\ntags: \n\n  - Diary-YYYY\n\n---
+    # The frontmatter format is: ---\n\ntags: \n\n  - Diary/YYYY\n\n---
     if "tags:" in content:
         # tags: section exists but no Diary- tag — add it
         _backup_note(filepath, backup_dir)

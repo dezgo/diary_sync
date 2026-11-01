@@ -557,7 +557,7 @@ def create_diary_note(config: dict, note_date: date) -> str:
     os.makedirs(year_dir, exist_ok=True)
 
     filepath = os.path.join(year_dir, filename)
-    tag = f"Diary/{note_date.year}"
+    tag = f"Diary/Daily/{note_date.year}"
 
     content = f"""---
 date: {note_date.isoformat()}

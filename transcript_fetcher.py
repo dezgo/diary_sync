@@ -14,8 +14,11 @@ log = logging.getLogger(__name__)
 # Shared API instance
 _api = YouTubeTranscriptApi()
 
-# Cooldown: skip all transcript fetches for this long after an IP block
-BLOCK_COOLDOWN_HOURS = 24
+# Cooldown: skip all transcript fetches for this long after an IP block.
+# Must stay well under the 24h gap between daily runs: a 24h cooldown set a few
+# seconds into one run was still active when the next day's run started, so a
+# single block cost two days. Missed transcripts are retried by later runs.
+BLOCK_COOLDOWN_HOURS = 12
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _STATE_PATH = os.path.join(os.environ.get("DIARY_SYNC_HOME", _SCRIPT_DIR), "state.json")

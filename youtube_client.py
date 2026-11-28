@@ -13,7 +13,11 @@ from googleapiclient.discovery import build
 
 log = logging.getLogger(__name__)
 
-SCOPES = ["https://www.googleapis.com/auth/youtube"]
+SCOPES = [
+    "https://www.googleapis.com/auth/youtube",
+    # captions.list/download need force-ssl
+    "https://www.googleapis.com/auth/youtube.force-ssl",
+]
 
 
 def get_authenticated_service(credentials_path: str, token_path: str):

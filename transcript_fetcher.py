@@ -123,6 +123,58 @@ def clear_cooldown():
         pass
 
 
+class _Segment:
+    def __init__(self, text: str, start: float, duration: float):
+        self.text, self.start, self.duration = text, start, duration
+
+
+def _srt_seconds(ts: str) -> float:
+    h, m, rest = ts.strip().split(":")
+    sec, ms = rest.split(",")
+    return int(h) * 3600 + int(m) * 60 + int(sec) + int(ms) / 1000
+
+
+def _parse_srt(srt: str) -> list:
+    segments = []
+    for block in re.split(r"\r?\n\r?\n", srt.strip()):
+        lines = block.strip().splitlines()
+        if len(lines) < 2 or "-->" not in lines[1]:
+            continue
+        start, end = (_srt_seconds(t) for t in lines[1].split("-->"))
+        text = " ".join(lines[2:]).strip()
+        if text:
+            segments.append(_Segment(text, start, end - start))
+    return segments
+
+
+def fetch_transcript_api(youtube, video_id: str, lang: str = "en") -> list | None:
+    """Fetch captions through the official YouTube Data API (owner access).
+
+    Not subject to the IP blocking that hits the public transcript endpoint.
+    Needs the youtube.force-ssl scope. Returns segments, or None if there is
+    no caption track yet or the API call fails (caller falls back to scraping).
+    """
+    try:
+        items = youtube.captions().list(part="snippet", videoId=video_id).execute().get("items", [])
+        def rank(item):
+            sn = item["snippet"]
+            return (sn.get("language", "").split("-")[0] != lang, sn.get("trackKind") != "asr")
+        items = [i for i in items if i["snippet"].get("language", "").split("-")[0] in (lang, "en")]
+        if not items:
+            log.warning(f"No caption track via API for {video_id}")
+            return None
+        track = sorted(items, key=rank)[0]
+        raw = youtube.captions().download(id=track["id"], tfmt="srt").execute()
+        segments = _parse_srt(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
+        if not segments:
+            return None
+        log.info(f"Fetched {len(segments)} transcript segments for {video_id} via API")
+        return segments
+    except Exception as e:
+        log.warning(f"Caption API failed for {video_id}, falling back: {e}")
+        return None
+
+
 def fetch_transcript(video_id: str, lang: str = "en") -> list | None | str:
     """Fetch auto-generated transcript segments for a video.
 

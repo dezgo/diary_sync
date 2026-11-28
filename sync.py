@@ -17,7 +17,12 @@ from zoneinfo import ZoneInfo
 import yaml
 
 from youtube_client import get_authenticated_service, get_recent_uploads
-from transcript_fetcher import fetch_transcript, format_transcript, is_in_cooldown
+from transcript_fetcher import (
+    fetch_transcript,
+    fetch_transcript_api,
+    format_transcript,
+    is_in_cooldown,
+)
 from diary_finder import find_diary_note, find_all_diary_notes, parse_date_from_filename, is_diary_filename
 from note_updater import analyze_note, update_note, fix_tag_if_needed, embed_photos
 from summariser import generate_summary
@@ -401,15 +406,18 @@ def sync_videos(config: dict, state: dict, target_date: date | None = None) -> t
             stats["skipped"] += 1
             continue
 
-        # Fetch transcript (with randomised delay to avoid YouTube IP bans)
-        if is_in_cooldown():
-            log.info("  Skipping transcript fetch (IP cooldown active)")
-            stats["no_transcript"] += 1
-            continue
-
+        # Official API first (owner access, not IP-blocked); scrape as fallback
         transcript_lang = config.get("transcript_lang", "en")
-        time.sleep(5 + random.uniform(0, 5))
-        segments = fetch_transcript(vid, transcript_lang)
+        segments = fetch_transcript_api(youtube, vid, transcript_lang)
+
+        if segments is None:
+            if is_in_cooldown():
+                log.info("  Skipping transcript fetch (IP cooldown active)")
+                stats["no_transcript"] += 1
+                continue
+            # Randomised delay to avoid YouTube IP bans
+            time.sleep(5 + random.uniform(0, 5))
+            segments = fetch_transcript(vid, transcript_lang)
 
         if segments == "BLOCKED":
             log.error("IP blocked by YouTube, skipping remaining transcript fetches")

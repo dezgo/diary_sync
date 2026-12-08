@@ -134,7 +134,10 @@ def generate_report(config: dict, days: int = 30) -> str:
     # The "missing from album" list is shown regardless of note photo state —
     # even if the note has 2 manual photos, you may still want to add the day's
     # POTD to the shared album.
-    needs_iphone = [c for c in classified if not c["album_has_for_date"]]
+    # No shared-album folder (the server, which has no iCloud) means there is
+    # nothing to compare against: photos arrive via the drop folder instead, so
+    # "missing from album" would list every day forever. Skip the check.
+    needs_iphone = [c for c in classified if not c["album_has_for_date"]] if shared_root.is_dir() else []
     needs_backfill = [
         c for c in classified
         if c["album_has_for_date"] and not c["has_potd"]
